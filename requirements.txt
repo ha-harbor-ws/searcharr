@@ -1,6 +1,8 @@
 argparse
 requests
-aiogram>=3.13,<4.0
+# 3.34+ requires Bot API 10.5 (BotFullInfo). Local Bot API older than that
+# omits getMe fields and crashes polling. Cap until the local server is upgraded.
+aiogram>=3.13,<3.34
 openai>=1.40,<2.0
 pyyaml
 arrow
