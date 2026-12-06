@@ -157,7 +157,14 @@ def _check_service_settings():
             "No sonarr_tag_with_username setting found. Please add sonarr_tag_with_username to settings.py "
             "(sonarr_tag_with_username=True or sonarr_tag_with_username=False). Defaulting to True."
         )
-        
+
+    if not hasattr(settings, "sonarr_tag_with_chat_id"):
+        settings.sonarr_tag_with_chat_id = True
+        logger.warning(
+            "No sonarr_tag_with_chat_id setting found. Please add sonarr_tag_with_chat_id to settings.py "
+            "(sonarr_tag_with_chat_id=True or sonarr_tag_with_chat_id=False). Defaulting to True."
+        )
+
     # Check command aliases setting
     if not hasattr(settings, "sonarr_series_command_aliases"):
         settings.sonarr_series_command_aliases = ["series"]

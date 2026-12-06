@@ -11,6 +11,7 @@ from bot.callbacks.base.media_message import update_media_message
 from bot.utils.conversation import get_add_data, update_add_data, delete_conversation
 from bot.utils.formatting import prepare_response
 from bot.utils.text import translate
+from bot.utils.chat_reply import reply_callback_text
 from bot.utils.log import set_up_logger
 
 logger = set_up_logger("callbacks.base.quality_selection")
@@ -56,12 +57,13 @@ async def check_quality_selection(
         else:
             delete_conversation(cid)
             service_name = "Sonarr" if kind == "series" else "Radarr"
-            await callback.message.answer(
+            await reply_callback_text(
+                callback,
                 translate(
                     "no_quality_profiles",
                     kind=translate(kind),
                     app=service_name,
-                )
+                ),
             )
             await callback.message.delete()
             await callback.answer()

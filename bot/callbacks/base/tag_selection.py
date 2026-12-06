@@ -79,8 +79,18 @@ async def handle_tag_selection(
     return False
 
 
-async def process_tags(service, service_config, cid, user):
-    """Process tags for content (username tag and forced tags)."""
+def _searcharr_identity_tag(user, chat_id, with_username, with_chat_id):
+    """Build searcharr-<username>-<chat_id> (group ids stay negative: --100…)."""
+    parts = ["searcharr"]
+    if with_username:
+        parts.append(str(user.username if user and user.username else (user.id if user else "unknown")))
+    if with_chat_id and chat_id is not None:
+        parts.append(str(chat_id))
+    return "-".join(parts) if len(parts) > 1 else None
+
+
+async def process_tags(service, service_config, cid, user, chat_id=None):
+    """Process tags for content (username/chat tag and forced tags)."""
     additional_data = get_add_data(cid)
 
     tags = (
@@ -90,15 +100,18 @@ async def process_tags(service, service_config, cid, user):
     )
     logger.debug(f"Current tags: {tags}")
 
-    if service_config.get("tag_with_username", True):
-        tag = f"searcharr-{user.username if user.username else user.id}"
-        if tag_id := service.get_tag_id(tag):
-            tags.append(str(tag_id))
-        else:
-            logger.warning(
-                f"Tag lookup/creation failed for [{tag}]. "
-                "This tag will not be added to the content."
-            )
+    with_username = service_config.get("tag_with_username", True)
+    with_chat_id = service_config.get("tag_with_chat_id", False)
+    if with_username or with_chat_id:
+        tag = _searcharr_identity_tag(user, chat_id, with_username, with_chat_id)
+        if tag:
+            if tag_id := service.get_tag_id(tag):
+                tags.append(str(tag_id))
+            else:
+                logger.warning(
+                    f"Tag lookup/creation failed for [{tag}]. "
+                    "This tag will not be added to the content."
+                )
 
     for tag in service_config.get("forced_tags", []):
         if tag_id := service.get_tag_id(tag):

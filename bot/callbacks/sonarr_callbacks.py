@@ -10,6 +10,7 @@ from aiogram.types import CallbackQuery
 from bot.utils.conversation import get_add_data, update_add_data, delete_conversation
 from bot.utils.formatting import prepare_response
 from bot.utils.text import translate
+from bot.utils.chat_reply import reply_callback_text
 from bot.utils.log import set_up_logger
 from bot.callbacks.base import (
     handle_navigation,
@@ -28,6 +29,7 @@ logger = set_up_logger("callbacks.sonarr")
 def _sonarr_config():
     return {
         "tag_with_username": settings.sonarr_tag_with_username,
+        "tag_with_chat_id": getattr(settings, "sonarr_tag_with_chat_id", True),
         "forced_tags": settings.sonarr_forced_tags,
         "allow_user_to_select_tags": settings.sonarr_allow_user_to_select_tags,
         "user_selectable_tags": settings.sonarr_user_selectable_tags,
@@ -132,7 +134,13 @@ async def handle_add_series(callback: CallbackQuery, app, convo, cid, i, op_flag
             await callback.answer()
             return
 
-    await process_tags(service, config, cid, callback.from_user)
+    await process_tags(
+        service,
+        config,
+        cid,
+        callback.from_user,
+        chat_id=callback.message.chat.id if callback.message else None,
+    )
 
     logger.debug("All data is accounted for, proceeding to add...")
     try:
@@ -150,11 +158,11 @@ async def handle_add_series(callback: CallbackQuery, app, convo, cid, i, op_flag
 
     if added:
         delete_conversation(cid)
-        await callback.message.answer(translate("added", title=r["title"]))
+        await reply_callback_text(callback, translate("added", title=r["title"]))
         await callback.message.delete()
     else:
-        await callback.message.answer(
-            translate("unknown_error_adding", kind="series")
+        await reply_callback_text(
+            callback, translate("unknown_error_adding", kind="series")
         )
 
     await callback.answer()

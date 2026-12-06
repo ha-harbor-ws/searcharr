@@ -17,6 +17,7 @@ from bot.utils.ai_prefs import (
     set_private_enabled,
 )
 from bot.utils.text import translate
+from bot.utils.chat_reply import reply_text
 from bot.utils.log import set_up_logger
 import settings
 
@@ -172,20 +173,20 @@ def _ai_error_message(kind: str) -> str:
 
 
 async def _safe_answer(message: Message, text: str):
-    """Send a Telegram reply without crashing the handler."""
+    """Reply in the same chat (private or group) without crashing the handler."""
     body = (text or "").strip() or "…"
     # Telegram hard limit ~4096; keep a margin for entities
     if len(body) > 4000:
         body = body[:3990] + "…"
     try:
-        await message.answer(body, parse_mode="Markdown")
+        await reply_text(message, body, parse_mode="Markdown")
         return
     except TelegramBadRequest:
         pass
     except Exception as e:
         logger.error("Failed to send Markdown AI reply: %s", e)
     try:
-        await message.answer(body)
+        await reply_text(message, body)
     except Exception as e:
         logger.error("Failed to send plain AI reply: %s", e)
 
@@ -249,26 +250,26 @@ async def _reply_ai(
 async def ai_command(message: Message, command: CommandObject, app):
     """Handle /ai [reset|clear] — greet and optionally reset context."""
     if not app.ai or not app.ai.enabled:
-        await message.answer(translate("ai_disabled"))
+        await reply_text(message, translate("ai_disabled"))
         return
 
     if not authenticated(message.from_user.id):
-        await message.answer(_auth_required_text())
+        await reply_text(message, _auth_required_text())
         return
 
     if _is_private(message) and not is_private_enabled():
-        await message.answer(translate("ai_private_disabled"))
+        await reply_text(message, translate("ai_private_disabled"))
         return
 
     key = context_key_for(message)
     args = (command.args or "").strip().lower()
     if args in ("reset", "clear", "new", "сброс"):
         app.ai.clear_context(key)
-        await message.answer(translate("ai_context_cleared"))
+        await reply_text(message, translate("ai_context_cleared"))
         return
 
     app.ai.clear_context(key)
-    await message.answer(translate("ai_welcome"))
+    await reply_text(message, translate("ai_welcome"))
 
 
 async def ai_free_text(message: Message, app):

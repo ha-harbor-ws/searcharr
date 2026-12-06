@@ -10,6 +10,7 @@ from aiogram.types import CallbackQuery
 from bot.utils.conversation import get_add_data, update_add_data, delete_conversation
 from bot.utils.formatting import prepare_response
 from bot.utils.text import translate
+from bot.utils.chat_reply import reply_callback_text
 from bot.utils.log import set_up_logger
 from bot.callbacks.base import (
     handle_navigation,
@@ -28,6 +29,7 @@ logger = set_up_logger("callbacks.radarr")
 def _radarr_config():
     return {
         "tag_with_username": settings.radarr_tag_with_username,
+        "tag_with_chat_id": getattr(settings, "radarr_tag_with_chat_id", True),
         "forced_tags": settings.radarr_forced_tags,
         "allow_user_to_select_tags": settings.radarr_allow_user_to_select_tags,
         "user_selectable_tags": settings.radarr_user_selectable_tags,
@@ -103,7 +105,13 @@ async def handle_add_movie(callback: CallbackQuery, app, convo, cid, i, op_flags
             await callback.answer()
             return
 
-    await process_tags(service, config, cid, callback.from_user)
+    await process_tags(
+        service,
+        config,
+        cid,
+        callback.from_user,
+        chat_id=callback.message.chat.id if callback.message else None,
+    )
 
     logger.debug("All data is accounted for, proceeding to add...")
     try:
@@ -122,11 +130,11 @@ async def handle_add_movie(callback: CallbackQuery, app, convo, cid, i, op_flags
 
     if added:
         delete_conversation(cid)
-        await callback.message.answer(translate("added", title=r["title"]))
+        await reply_callback_text(callback, translate("added", title=r["title"]))
         await callback.message.delete()
     else:
-        await callback.message.answer(
-            translate("unknown_error_adding", kind="movie")
+        await reply_callback_text(
+            callback, translate("unknown_error_adding", kind="movie")
         )
 
     await callback.answer()

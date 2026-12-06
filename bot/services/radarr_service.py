@@ -157,7 +157,14 @@ def _check_service_settings():
             "No radarr_tag_with_username setting found. Please add radarr_tag_with_username to settings.py "
             "(radarr_tag_with_username=True or radarr_tag_with_username=False). Defaulting to True."
         )
-        
+
+    if not hasattr(settings, "radarr_tag_with_chat_id"):
+        settings.radarr_tag_with_chat_id = True
+        logger.warning(
+            "No radarr_tag_with_chat_id setting found. Please add radarr_tag_with_chat_id to settings.py "
+            "(radarr_tag_with_chat_id=True or radarr_tag_with_chat_id=False). Defaulting to True."
+        )
+
     # Check command aliases setting
     if not hasattr(settings, "radarr_movie_command_aliases"):
         settings.radarr_movie_command_aliases = ["movie"]

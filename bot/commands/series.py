@@ -12,6 +12,7 @@ from bot.utils.conversation import generate_cid, create_conversation
 from bot.utils.auth import authenticated
 from bot.utils.text import strip_entities, translate
 from bot.utils.formatting import prepare_response
+from bot.utils.chat_reply import reply_photo, reply_text
 import settings
 
 FALLBACK_POSTER = (
@@ -26,7 +27,8 @@ async def series_command(message: Message, app):
     logger.debug(f"Received series cmd from [{username}]")
 
     if not authenticated(message.from_user.id):
-        await message.answer(
+        await reply_text(
+            message,
             translate(
                 "auth_required",
                 commands=" OR ".join(
@@ -35,18 +37,19 @@ async def series_command(message: Message, app):
                         for c in settings.searcharr_start_command_aliases
                     ]
                 ),
-            )
+            ),
         )
         return
 
     if not settings.sonarr_enabled:
-        await message.answer(translate("sonarr_disabled"))
+        await reply_text(message, translate("sonarr_disabled"))
         return
 
     title = strip_entities(message)
     if not title:
         x_title = translate("title").title()
-        await message.answer(
+        await reply_text(
+            message,
             translate(
                 "include_series_title_in_cmd",
                 commands=" OR ".join(
@@ -55,19 +58,19 @@ async def series_command(message: Message, app):
                         for c in settings.sonarr_series_command_aliases
                     ]
                 ),
-            )
+            ),
         )
         return
 
     results = app.sonarr.lookup_series(title)
 
     if not results:
-        await message.answer(translate("no_matching_series"))
+        await reply_text(message, translate("no_matching_series"))
         return
 
     cid = generate_cid()
     if not cid:
-        await message.answer(translate("unexpected_error"))
+        await reply_text(message, translate("unexpected_error"))
         return
 
     create_conversation(
@@ -83,7 +86,8 @@ async def series_command(message: Message, app):
     )
 
     try:
-        await message.answer_photo(
+        await reply_photo(
+            message,
             photo=r["remotePoster"],
             caption=reply_message,
             reply_markup=reply_markup,
@@ -102,7 +106,8 @@ async def series_command(message: Message, app):
                 f"Error sending photo [{r['remotePoster']}]: {e}. "
                 "Attempting to send with default poster..."
             )
-            await message.answer_photo(
+            await reply_photo(
+                message,
                 photo=FALLBACK_POSTER,
                 caption=reply_message,
                 reply_markup=reply_markup,

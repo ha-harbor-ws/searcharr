@@ -12,6 +12,7 @@ from bot.utils.conversation import generate_cid, create_conversation
 from bot.utils.auth import authenticated
 from bot.utils.text import strip_entities, translate
 from bot.utils.formatting import prepare_response
+from bot.utils.chat_reply import reply_photo, reply_text
 from bot.utils.log import set_up_logger
 import settings
 
@@ -28,7 +29,8 @@ async def movie_command(message: Message, app):
     logger.debug(f"Received movie cmd from [{username}]")
 
     if not authenticated(message.from_user.id):
-        await message.answer(
+        await reply_text(
+            message,
             translate(
                 "auth_required",
                 commands=" OR ".join(
@@ -37,18 +39,19 @@ async def movie_command(message: Message, app):
                         for c in settings.searcharr_start_command_aliases
                     ]
                 ),
-            )
+            ),
         )
         return
 
     if not settings.radarr_enabled:
-        await message.answer(translate("radarr_disabled"))
+        await reply_text(message, translate("radarr_disabled"))
         return
 
     title = strip_entities(message)
     if not title:
         x_title = translate("title").title()
-        await message.answer(
+        await reply_text(
+            message,
             translate(
                 "include_movie_title_in_cmd",
                 commands=" OR ".join(
@@ -57,19 +60,19 @@ async def movie_command(message: Message, app):
                         for c in settings.radarr_movie_command_aliases
                     ]
                 ),
-            )
+            ),
         )
         return
 
     results = app.radarr.lookup_movie(title)
 
     if not results:
-        await message.answer(translate("no_matching_movies"))
+        await reply_text(message, translate("no_matching_movies"))
         return
 
     cid = generate_cid()
     if not cid:
-        await message.answer(translate("unexpected_error"))
+        await reply_text(message, translate("unexpected_error"))
         return
 
     create_conversation(
@@ -85,7 +88,8 @@ async def movie_command(message: Message, app):
     )
 
     try:
-        await message.answer_photo(
+        await reply_photo(
+            message,
             photo=r["remotePoster"],
             caption=reply_message,
             reply_markup=reply_markup,
@@ -104,7 +108,8 @@ async def movie_command(message: Message, app):
                 f"Error sending photo [{r['remotePoster']}]: {e}. "
                 "Attempting to send with default poster..."
             )
-            await message.answer_photo(
+            await reply_photo(
+                message,
                 photo=FALLBACK_POSTER,
                 caption=reply_message,
                 reply_markup=reply_markup,
