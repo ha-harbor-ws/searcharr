@@ -7,8 +7,9 @@ https://github.com/toddrob99/searcharr
 """
 from aiogram.types import Message
 
-from bot.utils.auth import authenticated
+from bot.utils.auth import authenticated, password_command_aliases
 from bot.utils.text import translate
+from bot.commands.private_menu import send_with_private_keyboard
 from bot.utils.log import set_up_logger
 import settings
 
@@ -28,7 +29,7 @@ async def help_command(message: Message, app):
                 commands=" OR ".join(
                     [
                         f"`/{c} <{translate('password')}>`"
-                        for c in settings.searcharr_start_command_aliases
+                        for c in password_command_aliases()
                     ]
                 ),
             )
@@ -87,6 +88,6 @@ async def help_command(message: Message, app):
         )
 
     if help_text:
-        await message.answer(" ".join(help_text))
+        await send_with_private_keyboard(message, " ".join(help_text))
     else:
-        await message.answer(translate("no_features"))
+        await send_with_private_keyboard(message, translate("no_features"))

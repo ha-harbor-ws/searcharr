@@ -7,7 +7,7 @@ https://github.com/toddrob99/searcharr
 """
 from aiogram.types import Message
 
-from bot.utils.auth import authenticated, get_users
+from bot.utils.auth import authenticated, get_users, password_command_aliases
 from bot.utils.conversation import generate_cid, create_conversation
 from bot.utils.formatting import prepare_response_users
 from bot.utils.text import translate
@@ -30,7 +30,7 @@ async def users_command(message: Message, app):
                 commands=" OR ".join(
                     [
                         f"`/{c} <{translate('password')}>`"
-                        for c in settings.searcharr_start_command_aliases
+                        for c in password_command_aliases()
                     ]
                 ),
             )
@@ -43,7 +43,7 @@ async def users_command(message: Message, app):
                 commands=" OR ".join(
                     [
                         f"`/{c} <{translate('admin_password')}>`"
-                        for c in settings.searcharr_start_command_aliases
+                        for c in password_command_aliases()
                     ]
                 ),
             )

@@ -66,6 +66,15 @@ ai_error_rate_limit: "⚠️ The AI service is busy (rate limit). Please try aga
 ai_error_no_credits: "❌ Free limits or account credits are exhausted for today. The bot will resume later."
 ai_error_api: There was a technical error on the AI provider side. Please try again later.
 ai_private_disabled: Private AI chat is disabled by an admin. Talk to me in a group, or ask an admin to enable private chat.
+private_search: Искать
+private_talk: Поговорить
+private_series: Сериал
+private_movie: Фильм
+private_search_pick: Что ищем?
+private_enter_title: "Введите название:"
+private_talk_ready: Я готов поговорить
+private_end_talk: Закончить разговор
+private_talk_ended: Разговор закончен. Можно искать тайтлы или снова нажать «Поговорить».
 ai_route_announce: "Router: {category} → {model}"
 no_features: Sorry, but all of my features are currently disabled.
 admin_help: Since you are an admin, you can also use {commands} to manage users.

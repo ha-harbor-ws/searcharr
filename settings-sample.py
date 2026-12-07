@@ -10,6 +10,7 @@ searcharr_password = ""  # Used to authenticate as a regular user to add series/
 searcharr_admin_password = ""  # Used to authenticate as admin to manage users
 searcharr_language = "en-us"  # yml file in the lang folder
 searcharr_start_command_aliases = ["start"]  # Override /start command
+searcharr_pass_command_aliases = ["pass"]  # /pass <password> — register without /start
 searcharr_help_command_aliases = ["help"]  # Override /help command
 searcharr_users_command_aliases = ["users"]  # Override /users command
 

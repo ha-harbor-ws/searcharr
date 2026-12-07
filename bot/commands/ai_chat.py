@@ -7,7 +7,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
 
-from bot.utils.auth import authenticated
+from bot.utils.auth import authenticated, password_command_aliases
 from bot.utils.ai_prefs import (
     MODE_LISTEN_ALL,
     MODE_MENTION_ONLY,
@@ -36,7 +36,7 @@ def _auth_required_text():
         commands=" OR ".join(
             [
                 f"`/{c} <{translate('password')}>`"
-                for c in settings.searcharr_start_command_aliases
+                for c in password_command_aliases()
             ]
         ),
     )
@@ -172,27 +172,35 @@ def _ai_error_message(kind: str) -> str:
     return translate(lang_map.get(kind, "ai_error"))
 
 
-async def _safe_answer(message: Message, text: str):
+async def _safe_answer(message: Message, text: str, reply_markup=None):
     """Reply in the same chat (private or group) without crashing the handler."""
     body = (text or "").strip() or "…"
     # Telegram hard limit ~4096; keep a margin for entities
     if len(body) > 4000:
         body = body[:3990] + "…"
+    kwargs = {}
+    if reply_markup is not None:
+        kwargs["reply_markup"] = reply_markup
     try:
-        await reply_text(message, body, parse_mode="Markdown")
+        await reply_text(message, body, parse_mode="Markdown", **kwargs)
         return
     except TelegramBadRequest:
         pass
     except Exception as e:
         logger.error("Failed to send Markdown AI reply: %s", e)
     try:
-        await reply_text(message, body)
+        await reply_text(message, body, **kwargs)
     except Exception as e:
         logger.error("Failed to send plain AI reply: %s", e)
 
 
 async def _reply_ai(
-    message: Message, app, context_key: str, prompt: str, allow_skip=False
+    message: Message,
+    app,
+    context_key: str,
+    prompt: str,
+    allow_skip=False,
+    reply_markup=None,
 ):
     from bot.services.ai_service import AiUserFacingError
 
@@ -214,11 +222,15 @@ async def _reply_ai(
         answer, category, model_id = await app.ai.chat_routed(context_key, prompt)
     except AiUserFacingError as e:
         logger.error("AI user-facing error (%s): %s", e.kind, e.detail)
-        await _safe_answer(message, _ai_error_message(e.kind))
+        await _safe_answer(
+            message, _ai_error_message(e.kind), reply_markup=reply_markup
+        )
         return
     except Exception as e:
         logger.exception("AI API error: %s", e)
-        await _safe_answer(message, _ai_error_message("generic"))
+        await _safe_answer(
+            message, _ai_error_message("generic"), reply_markup=reply_markup
+        )
         return
 
     normalized = (answer or "").strip()
@@ -244,7 +256,7 @@ async def _reply_ai(
             ),
         )
 
-    await _safe_answer(message, normalized)
+    await _safe_answer(message, normalized, reply_markup=reply_markup)
 
 
 async def ai_command(message: Message, command: CommandObject, app):
@@ -269,7 +281,14 @@ async def ai_command(message: Message, command: CommandObject, app):
         return
 
     app.ai.clear_context(key)
-    await reply_text(message, translate("ai_welcome"))
+    from bot.commands.private_menu import send_with_private_keyboard
+    from bot.utils.private_mode import MODE_TALK, set_state
+
+    if _is_private(message):
+        set_state(message.from_user.id, mode=MODE_TALK)
+        await send_with_private_keyboard(message, translate("ai_welcome"))
+    else:
+        await reply_text(message, translate("ai_welcome"))
 
 
 async def ai_free_text(message: Message, app):
@@ -318,8 +337,19 @@ async def ai_free_text(message: Message, app):
                 return
             if not clean_text:
                 return
+            from bot.utils.private_mode import is_talking
+            from bot.commands.private_menu import end_talk_inline
+
+            talking = is_talking(message.from_user.id)
+            if not talking and not addressed:
+                return
+            markup = end_talk_inline() if talking else None
             await _reply_ai(
-                message, app, context_key_for(message), clean_text
+                message,
+                app,
+                context_key_for(message),
+                clean_text,
+                reply_markup=markup,
             )
             return
 

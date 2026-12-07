@@ -7,8 +7,23 @@ https://github.com/toddrob99/searcharr
 """
 from bot.utils.database import execute_query, execute_insert, get_connection
 from bot.utils.log import set_up_logger
+import settings
 
 logger = set_up_logger("auth")
+
+
+def password_command_aliases():
+    """Aliases that accept `/command <password>` (start + pass)."""
+    aliases = []
+    for src in (
+        getattr(settings, "searcharr_start_command_aliases", None) or ["start"],
+        getattr(settings, "searcharr_pass_command_aliases", None) or ["pass"],
+    ):
+        for alias in src:
+            name = str(alias).strip().lstrip("/")
+            if name and name not in aliases:
+                aliases.append(name)
+    return aliases
 
 
 def add_user(id, username, admin=""):

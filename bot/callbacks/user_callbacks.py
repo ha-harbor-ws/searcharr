@@ -7,7 +7,13 @@ https://github.com/toddrob99/searcharr
 """
 from aiogram.types import CallbackQuery
 
-from bot.utils.auth import remove_user, update_admin_access, get_users, authenticated
+from bot.utils.auth import (
+    remove_user,
+    update_admin_access,
+    get_users,
+    authenticated,
+    password_command_aliases,
+)
 from bot.utils.conversation import create_conversation
 from bot.utils.formatting import prepare_response_users
 from bot.utils.text import translate
@@ -58,7 +64,7 @@ async def check_admin_auth(callback: CallbackQuery):
                 commands=" OR ".join(
                     [
                         f"`/{c} <{translate('admin_password')}>`"
-                        for c in settings.searcharr_start_command_aliases
+                        for c in password_command_aliases()
                     ]
                 ),
             )

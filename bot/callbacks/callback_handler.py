@@ -13,6 +13,7 @@ from bot.utils.log import set_up_logger
 from bot.callbacks.sonarr_callbacks import handle_sonarr_callback
 from bot.callbacks.radarr_callbacks import handle_radarr_callback
 from bot.callbacks.user_callbacks import handle_user_callback
+from bot.commands.private_menu import handle_private_ui_callback
 
 logger = set_up_logger("callbacks.handler")
 
@@ -23,6 +24,9 @@ def create_callbacks_router(app) -> Router:
 
     @router.callback_query()
     async def handle_callback(callback: CallbackQuery, app):
+        if await handle_private_ui_callback(callback, app):
+            return
+
         data = (callback.data or "").split("^^^")
 
         if len(data) < 3:

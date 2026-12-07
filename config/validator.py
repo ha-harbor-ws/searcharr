@@ -31,7 +31,7 @@ def validate_settings():
         )
         
     # Check command aliases
-    for cmd_type in ["start", "help", "users"]:
+    for cmd_type in ["start", "pass", "help", "users"]:
         setting_name = f"searcharr_{cmd_type}_command_aliases"
         if not hasattr(settings, setting_name):
             setattr(settings, setting_name, [cmd_type])

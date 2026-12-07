@@ -6,7 +6,35 @@ https://github.com/toddrob99/searcharr
 
 This bot allows users to add movies to Radarr and series to Sonarr via Telegram messaging app.
 
-> **Fork note:** Telegram layer rewritten with **[Aiogram 3](https://docs.aiogram.dev/)** (`feature/aiogram-rewrite`). Sonarr/Radarr API clients and settings format are unchanged. Optional Local Bot API: set `tg_local_api_url` / `tg_local_mode` in `settings.py`. Optional AI chat (OpenRouter / any OpenAI-compatible API): set `ai_enabled`, `ai_api_key`, `ai_base_url`, plus `ai_router_model` and model pools `ai_models_light` / `ai_models_general` / `ai_models_complex` — then use `/ai` or free-text after `/start`. In groups the bot answers when mentioned by default; an authenticated admin can address the bot with «не влезай в разговор» / «поговори с нами» / «хватит общаться лично» / «общайся лично». `/movie` and `/series` work with or without `@bot`.
+> **HarborTVbot fork** (`feature/aiogram-rewrite`): Telegram is **[Aiogram 3](https://docs.aiogram.dev/)**. Image: [`harborws/harbortvbot:latest`](https://hub.docker.com/r/harborws/harbortvbot). Sonarr/Radarr clients stay compatible with modern `/api/v3`. Optional Local Bot API: `tg_local_api_url` / `tg_local_mode`. Optional OpenRouter (or other OpenAI-compatible) AI chat.
+
+## HarborTVbot — what changed (Dec 6–7, 2026)
+
+### Auth
+- Register in a **private chat** with `/start <password>` **or** `/pass <password>` (`searcharr_password`).
+- Admin: `/start` or `/pass` with `searcharr_admin_password`. A regular user can be promoted by sending the admin password again.
+- Do **not** type passwords in a group.
+
+### Private-chat keyboard (not in groups)
+After `/pass`, `/start`, or `/help` in DM, a reply keyboard appears: **Искать** / **Поговорить**.
+- **Искать** → inline **Сериал** / **Фильм** → `Введите название:` → the same Sonarr/Radarr search-and-add flow as `/series` / `/movie`.
+- **Поговорить** → `Я готов поговорить`. All following DM text is sent to AI **without** mentioning the bot. Each AI reply has inline **Закончить разговор**, which leaves that mode.
+- `/movie` and `/series` still work in DM and in groups.
+
+### Replies stay in the origin chat
+Movie/series search, add-flow messages, and AI answers go to the chat where the user wrote: **DM → DM**, **group (or forum topic) → that group/topic**. The bot does not move the dialogue to another chat.
+
+### Tags
+With `sonarr_tag_with_username` / `radarr_tag_with_username` and `sonarr_tag_with_chat_id` / `radarr_tag_with_chat_id` (default `True`):
+
+- DM: `searcharr-katysoln-4533453`
+- Group (negative id): `searcharr-katysoln--100123…`
+
+### Local Bot API
+Aiogram is pinned to **`<3.34`**. 3.34+ expects Bot API **10.5** (`getMe` / `BotFullInfo`). An older local server (missing those fields) crashes on polling. Upgrade the local Bot API to 10.5 before raising the pin.
+
+### AI (optional)
+Enable with `ai_enabled`, `ai_api_key`, `ai_base_url`. Default pools use `openrouter/free`. `ai_router_enabled = False` skips the extra classifier call. In **groups**, the bot answers when mentioned (`mention_only`) unless an admin (addressing the bot) says «поговори с нами». Other admin phrases: «не влезай в разговор», «хватит общаться лично», «общайся лично».
 
 ## Setup & Run
 
@@ -16,45 +44,76 @@ Copy `settings-sample.py` to `data/settings.py`, and edit the settings within th
 
 > **Upgrading from an earlier version?** Searcharr will automatically copy your existing root `settings.py` into `data/` on first run. After confirming everything works, you can remove the old root `settings.py` volume mapping from your `docker-compose.yml`.
 
-Detailed descriptions of the available settings are available on the [wiki](https://github.com/toddrob99/searcharr/wiki/Configuration-::-settings.py). 
+Required at minimum:
 
-You are required to update the following settings, at minimum:
-
-* Searcharr Bot > Password
+* Searcharr Bot > Password (and admin password)
 * Telegram Bot > Token (see [Telegram Bot Setup Instructions](https://core.telegram.org/bots#6-botfather))
 * Sonarr > URL, API Key, Quality Profile ID
 * Radarr > URL, API Key, Quality Profile ID
 
+Useful extra keys (see `settings-sample.py`):
+
+```python
+searcharr_pass_command_aliases = ["pass"]
+sonarr_tag_with_chat_id = True
+radarr_tag_with_chat_id = True
+tg_local_api_url = ""          # e.g. http://127.0.0.1:8081
+tg_local_mode = False
+ai_enabled = False
+ai_router_enabled = True
+```
+
+Detailed descriptions of the original settings are on the [upstream wiki](https://github.com/toddrob99/searcharr/wiki/Configuration-::-settings.py).
+
 ### Docker & Docker-Compose
 
-Docker is the suggested method to run Searcharr. Be sure to map the following in your Docker container:
+Suggested image: **`harborws/harbortvbot:latest`** (built from `feature/aiogram-rewrite` via GitHub Actions).
 
-* Data folder (settings + database) to /app/data
-* Log folder to /app/logs
+Map:
 
-A docker-compose.yml file is provided for your convenience. Update the volume mappings listed above, and then run `docker-compose up -d` to start Searcharr.
+* Data folder (settings + database) to `/app/data`
+* Log folder to `/app/logs`
+
+Update volumes in `docker-compose.yml`, then:
+
+```bash
+docker compose pull
+docker compose up -d
+```
 
 ### Run from Source
 
-If running from source, use Python 3.8.3+, install requirements using `python -m pip install -r requirements.txt`, and then run `searcharr.py`.
+Python 3.11+ (image uses 3.13). `python -m pip install -r requirements.txt`, then `searcharr.py`.
 
 ## Use
 
 ### Authenticate
 
-Send a private message to your bot saying `/start <password>` where `<password>` is the value of `searcharr_password` in `settings.py`. For admin access, instead say `/start <admin_password>` where `<admin_password>` is the value of `searcharr_admin_password` in `settings.py`. An authenticated user can add admin access by re-authenticating using the admin password. Re-authenticating with the non-admin password will not remove a user's admin access. Admin access must be removed by an admin using the `/users` command, or manually in the database.
+Private message:
 
-**Caution**: Authentication via `/start` command will work in a group chat, but then everyone else in the group will see the password. If not all group members should be allowed to use the bot, then be sure to authenticate in a private message.
+```
+/pass <password>
+```
 
-**Double Caution**: Do not authenticate as an admin in a group chat. Always use a private message with your bot.
+or `/start <password>`. Admin: the same commands with `searcharr_admin_password`.
 
-### Search & Add a Series to Sonar or a Movie to Radarr
+**Caution**: `/start` / `/pass` work in a group, but everyone will see the password. **Never** authenticate as admin in a group.
 
-Send the bot a (private or group) message saying `/series <title>` or `/movie <title>` (replace with custom command aliases, as configured in `settings.py`). The bot will reply with information about the first result, along with buttons to move forward and back within the search results, pop out to tvdb, TMDB, or IMDb, add the current series/movie to Sonarr/Radarr, or cancel the search. When you click the button to add the series/movie to Sonarr/Radarr, the bot will ask what root folder to put the series/movie in, then what quality profile to use--unless you have only one root folder or quality profile enabled in Searcharr settings, in which case it will skip those steps and add the series/movie straight away.
+### Search & add (commands or keyboard)
 
-### Manage Users
+- Commands (DM or group): `/series <title>` or `/movie <title>` (aliases in `settings.py`).
+- DM keyboard **Искать** → **Сериал** / **Фильм** → type the title.
 
-If you are authenticated as an admin, you can use the `/users` command to retrieve a list of users with buttons to remove all access and add/remove admin access (as applicable).
+The bot shows the first result, prev/next, tvdb/TMDB/IMDb, add, or cancel. Add asks for root folder and quality profile unless only one of each is enabled.
+
+### AI chat
+
+- Groups: mention the bot (or listen-all after an admin command).
+- DM: **Поговорить**, then free text; **Закончить разговор** to stop. `/ai` also starts a DM talk session.
+
+### Manage users
+
+Admins: `/users` to list users and grant/revoke admin or remove access.
 
 ## Screenshots
 
