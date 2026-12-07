@@ -31,10 +31,14 @@ logger = set_up_logger("commands.private_menu")
 CB_SEARCH_SERIES = "ui:search:series"
 CB_SEARCH_MOVIE = "ui:search:movie"
 CB_TALK_END = "ui:talk:end"
-# Telegram left-aligns inline labels and strips normal spaces.
-# Braille blanks keep width so the title sits in the visual center.
-_BTN_BLANK = "\u2800"
-_BTN_WIDTH = 24
+# Telegram left-aligns button text and trims ASCII/braille spaces.
+# Ideographic spaces (U+3000) keep width; word joiners stop edge-trimming
+# so the title stays visually centered in a stretched button.
+_BTN_FILL = "\u3000"
+_BTN_JOIN = "\u2060"
+# Inline button text max is 64 chars; fill most of it so leftover
+# empty space is not left-aligned to one side.
+_BTN_WIDTH = 32
 
 
 def _wide_inline_label(label: str) -> str:
@@ -42,7 +46,7 @@ def _wide_inline_label(label: str) -> str:
     extra = max(0, _BTN_WIDTH - len(text))
     left = extra // 2
     right = extra - left
-    return f"{_BTN_BLANK * left}{text}{_BTN_BLANK * right}"
+    return f"{_BTN_JOIN}{_BTN_FILL * left}{text}{_BTN_FILL * right}{_BTN_JOIN}"
 
 
 class PrivateChat(Filter):
