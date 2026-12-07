@@ -30,12 +30,18 @@ logger = set_up_logger("commands.private_menu")
 CB_SEARCH_SERIES = "ui:search:series"
 CB_SEARCH_MOVIE = "ui:search:movie"
 CB_TALK_END = "ui:talk:end"
-# Telegram strips normal spaces on inline buttons; braille blank keeps width.
-_BTN_PAD = "\u2800" * 10
+# Telegram left-aligns inline labels and strips normal spaces.
+# Braille blanks keep width so the title sits in the visual center.
+_BTN_BLANK = "\u2800"
+_BTN_WIDTH = 24
 
 
 def _wide_inline_label(label: str) -> str:
-    return f"{_BTN_PAD}{label}{_BTN_PAD}"
+    text = (label or "").strip()
+    extra = max(0, _BTN_WIDTH - len(text))
+    left = extra // 2
+    right = extra - left
+    return f"{_BTN_BLANK * left}{text}{_BTN_BLANK * right}"
 
 
 class PrivateChat(Filter):
