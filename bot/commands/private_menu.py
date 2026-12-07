@@ -30,6 +30,12 @@ logger = set_up_logger("commands.private_menu")
 CB_SEARCH_SERIES = "ui:search:series"
 CB_SEARCH_MOVIE = "ui:search:movie"
 CB_TALK_END = "ui:talk:end"
+# Telegram strips normal spaces on inline buttons; braille blank keeps width.
+_BTN_PAD = "\u2800" * 10
+
+
+def _wide_inline_label(label: str) -> str:
+    return f"{_BTN_PAD}{label}{_BTN_PAD}"
 
 
 class PrivateChat(Filter):
@@ -74,19 +80,20 @@ def search_kind_inline() -> InlineKeyboardMarkup | None:
     if settings.sonarr_enabled:
         buttons.append(
             InlineKeyboardButton(
-                text=translate("private_series"),
+                text=_wide_inline_label(translate("private_series")),
                 callback_data=CB_SEARCH_SERIES,
             )
         )
     if settings.radarr_enabled:
         buttons.append(
             InlineKeyboardButton(
-                text=translate("private_movie"),
+                text=_wide_inline_label(translate("private_movie")),
                 callback_data=CB_SEARCH_MOVIE,
             )
         )
     if not buttons:
         return None
+    # One row: both buttons share the full message width.
     return InlineKeyboardMarkup(inline_keyboard=[buttons])
 
 
