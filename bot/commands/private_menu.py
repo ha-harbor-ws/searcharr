@@ -19,6 +19,7 @@ from bot.utils.private_mode import (
     MODE_TALK,
     awaiting_kind,
     clear_state,
+    get_state,
     set_state,
 )
 from bot.utils.text import translate
@@ -127,15 +128,37 @@ async def send_with_private_keyboard(message: Message, text: str, **kwargs):
     return await message.answer(text, **kwargs)
 
 
+async def _delete_msg(bot, chat_id: int, msg_id):
+    if not msg_id:
+        return
+    try:
+        await bot.delete_message(chat_id, msg_id)
+    except Exception as e:
+        logger.debug("Could not delete search UI message %s: %s", msg_id, e)
+
+
+async def _delete_search_ui(bot, chat_id: int, user_id: int):
+    """Remove «Что ищем?», inline buttons and «Введите название:»."""
+    state = get_state(user_id)
+    await _delete_msg(bot, chat_id, state.get("pick_msg_id"))
+    await _delete_msg(bot, chat_id, state.get("prompt_msg_id"))
+
+
+async def _delete_prompt_only(bot, chat_id: int, user_id: int):
+    await _delete_msg(bot, chat_id, get_state(user_id).get("prompt_msg_id"))
+
+
 async def on_search_button(message: Message, app):
     if not authenticated(message.from_user.id):
         return
+    await _delete_search_ui(message.bot, message.chat.id, message.from_user.id)
     clear_state(message.from_user.id)
     markup = search_kind_inline()
     if not markup:
         await send_with_private_keyboard(message, translate("no_features"))
         return
-    await message.answer(translate("private_search_pick"), reply_markup=markup)
+    sent = await message.answer(translate("private_search_pick"), reply_markup=markup)
+    set_state(message.from_user.id, pick_msg_id=sent.message_id, prompt_msg_id=None)
 
 
 async def on_talk_button(message: Message, app):
@@ -162,7 +185,8 @@ async def on_awaited_title(message: Message, app):
         clear_state(message.from_user.id)
         return
     title = (message.text or "").strip()
-    set_state(message.from_user.id, mode=MODE_IDLE, kind=None)
+    await _delete_search_ui(message.bot, message.chat.id, message.from_user.id)
+    set_state(message.from_user.id, mode=MODE_IDLE, kind=None, pick_msg_id=None, prompt_msg_id=None)
     await run_media_search(message, app, kind, title)
 
 
@@ -186,10 +210,17 @@ async def handle_private_ui_callback(callback: CallbackQuery, app) -> bool:
         if not settings.sonarr_enabled:
             await callback.answer(translate("sonarr_disabled"), show_alert=True)
             return True
-        set_state(user_id, mode=MODE_AWAIT_TITLE, kind="series")
-        await message.answer(
+        await _delete_prompt_only(message.bot, message.chat.id, user_id)
+        prompt = await message.answer(
             translate("private_enter_title"),
             reply_markup=private_main_keyboard(),
+        )
+        set_state(
+            user_id,
+            mode=MODE_AWAIT_TITLE,
+            kind="series",
+            pick_msg_id=message.message_id,
+            prompt_msg_id=prompt.message_id,
         )
         await callback.answer()
         return True
@@ -198,10 +229,17 @@ async def handle_private_ui_callback(callback: CallbackQuery, app) -> bool:
         if not settings.radarr_enabled:
             await callback.answer(translate("radarr_disabled"), show_alert=True)
             return True
-        set_state(user_id, mode=MODE_AWAIT_TITLE, kind="movie")
-        await message.answer(
+        await _delete_prompt_only(message.bot, message.chat.id, user_id)
+        prompt = await message.answer(
             translate("private_enter_title"),
             reply_markup=private_main_keyboard(),
+        )
+        set_state(
+            user_id,
+            mode=MODE_AWAIT_TITLE,
+            kind="movie",
+            pick_msg_id=message.message_id,
+            prompt_msg_id=prompt.message_id,
         )
         await callback.answer()
         return True
