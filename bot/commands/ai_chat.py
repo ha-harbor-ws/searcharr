@@ -368,7 +368,7 @@ async def ai_free_text(message: Message, app):
             talking = is_talking(message.from_user.id)
             if not talking and not addressed:
                 return
-            # Always re-assert reply menu (talk variant keeps Искать/Поговорить).
+            # Talk mode: only «Закончить разговор». Idle mention: main menu.
             markup = private_talk_keyboard() if talking else private_main_keyboard()
             sent = await _reply_ai(
                 message,

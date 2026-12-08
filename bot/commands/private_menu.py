@@ -1,8 +1,8 @@
 """Private-chat reply keyboard: search and AI talk.
 
 Telegram allows only one reply_markup per message (reply XOR inline).
-Искать/Поговорить therefore always live on ReplyKeyboardMarkup variants so
-clearing tracked UI messages cannot leave the chat without the menu.
+Idle menu is Искать/Поговорить. Inside a mode those two are hidden:
+search → Сериал/Фильм + Закончить поиск; talk → Закончить разговор.
 """
 from aiogram import Router
 from aiogram.enums import ChatType
@@ -20,12 +20,12 @@ from bot.commands.media_search import run_media_search
 from bot.utils.auth import authenticated
 from bot.utils.private_mode import (
     MODE_AWAIT_TITLE,
-    MODE_IDLE,
     MODE_PICK,
     MODE_TALK,
     awaiting_kind,
     clear_state,
     get_state,
+    is_searching,
     set_state,
     take_tracked_msgs,
     track_msg,
@@ -54,22 +54,34 @@ class TranslatedText(Filter):
         return (message.text or "").strip() == translate(self.lang_key)
 
 
+def _reserved_search_texts() -> set[str]:
+    return {
+        translate("private_end_search"),
+        translate("private_series"),
+        translate("private_movie"),
+        translate("private_search"),
+        translate("private_talk"),
+        translate("private_end_talk"),
+    }
+
+
 class AwaitingTitle(Filter):
     async def __call__(self, message: Message) -> bool:
         if message.chat.type != ChatType.PRIVATE or not message.from_user:
             return False
-        if not (message.text or "").strip():
+        text = (message.text or "").strip()
+        if not text or text.startswith("/"):
             return False
-        if (message.text or "").startswith("/"):
+        if text in _reserved_search_texts():
             return False
         return awaiting_kind(message.from_user.id) is not None
 
 
-class PickingKind(Filter):
+class SearchingNow(Filter):
     async def __call__(self, message: Message) -> bool:
         if message.chat.type != ChatType.PRIVATE or not message.from_user:
             return False
-        return get_state(message.from_user.id).get("mode") == MODE_PICK
+        return is_searching(message.from_user.id)
 
 
 class TalkingNow(Filter):
@@ -79,32 +91,31 @@ class TalkingNow(Filter):
         return get_state(message.from_user.id).get("mode") == MODE_TALK
 
 
-def _main_row():
-    return [
-        KeyboardButton(text=translate("private_search")),
-        KeyboardButton(text=translate("private_talk")),
-    ]
-
-
 def private_main_keyboard() -> ReplyKeyboardMarkup:
-    """Default private menu: Искать | Поговорить."""
+    """Idle private menu: Искать | Поговорить."""
     return ReplyKeyboardMarkup(
-        keyboard=[_main_row()],
+        keyboard=[
+            [
+                KeyboardButton(text=translate("private_search")),
+                KeyboardButton(text=translate("private_talk")),
+            ]
+        ],
         resize_keyboard=True,
         is_persistent=True,
     )
 
 
 def private_search_pick_keyboard() -> ReplyKeyboardMarkup:
-    """Search pick: keep menu + Сериал/Фильм on the reply keyboard."""
+    """Search mode only: Сериал/Фильм + Закончить поиск (no Искать/Поговорить)."""
     kind_row = []
     if settings.sonarr_enabled:
         kind_row.append(KeyboardButton(text=translate("private_series")))
     if settings.radarr_enabled:
         kind_row.append(KeyboardButton(text=translate("private_movie")))
-    rows = [_main_row()]
+    rows = []
     if kind_row:
         rows.append(kind_row)
+    rows.append([KeyboardButton(text=translate("private_end_search"))])
     return ReplyKeyboardMarkup(
         keyboard=rows,
         resize_keyboard=True,
@@ -113,15 +124,24 @@ def private_search_pick_keyboard() -> ReplyKeyboardMarkup:
 
 
 def private_talk_keyboard() -> ReplyKeyboardMarkup:
-    """Talk mode: keep menu + Закончить разговор."""
+    """Talk mode only: Закончить разговор (no Искать/Поговорить)."""
     return ReplyKeyboardMarkup(
-        keyboard=[
-            _main_row(),
-            [KeyboardButton(text=translate("private_end_talk"))],
-        ],
+        keyboard=[[KeyboardButton(text=translate("private_end_talk"))]],
         resize_keyboard=True,
         is_persistent=True,
     )
+
+
+def private_keyboard_for_user(user_id: int | None) -> ReplyKeyboardMarkup:
+    """Reply keyboard matching the user's current private mode."""
+    if not user_id:
+        return private_main_keyboard()
+    mode = get_state(user_id).get("mode")
+    if mode == MODE_TALK:
+        return private_talk_keyboard()
+    if mode in (MODE_PICK, MODE_AWAIT_TITLE):
+        return private_search_pick_keyboard()
+    return private_main_keyboard()
 
 
 def search_kind_inline() -> InlineKeyboardMarkup | None:
@@ -171,16 +191,17 @@ async def send_with_private_keyboard(message: Message, text: str, **kwargs):
     return await message.answer(text, **kwargs)
 
 
-async def restore_private_menu(message: Message, text: str | None = None):
-    """Re-assert the main reply keyboard after inline-only messages.
-
-    Prefer passing real visible text. Without text, uses a thin space so
-    Telegram still accepts the message (API requires non-empty text).
-    """
+async def restore_private_menu(
+    message: Message,
+    text: str | None = None,
+    user_id: int | None = None,
+):
+    """Re-assert the mode-appropriate reply keyboard after inline-only messages."""
     if not is_private_message(message):
         return None
+    uid = user_id or (message.from_user.id if message.from_user else None)
     body = (text or "").strip() or "\u2009"
-    return await message.answer(body, reply_markup=private_main_keyboard())
+    return await message.answer(body, reply_markup=private_keyboard_for_user(uid))
 
 
 async def _delete_msg(bot, chat_id: int, msg_id):
@@ -207,12 +228,12 @@ async def _delete_user_button_message(message: Message):
 
 
 async def _begin_await_title(message: Message, user_id: int, kind: str):
-    """Ask for a title and keep the main reply keyboard visible."""
+    """Ask for a title; stay on the search-mode reply keyboard."""
     state = get_state(user_id)
     await _delete_msg(message.bot, message.chat.id, state.get("prompt_msg_id"))
     prompt = await message.answer(
         translate("private_enter_title"),
-        reply_markup=private_main_keyboard(),
+        reply_markup=private_search_pick_keyboard(),
     )
     if state.get("pick_msg_id"):
         track_msg(user_id, state["pick_msg_id"])
@@ -299,6 +320,20 @@ async def on_movie_pick_button(message: Message, app):
     await _begin_await_title(message, user_id, "movie")
 
 
+async def on_end_search_button(message: Message, app):
+    if not authenticated(message.from_user.id):
+        return
+    user_id = message.from_user.id
+    await _delete_user_button_message(message)
+    await clear_private_ui(message.bot, message.chat.id, user_id)
+    clear_state(user_id)
+    sent = await message.answer(
+        translate("private_search_ended"),
+        reply_markup=private_main_keyboard(),
+    )
+    track_msg(user_id, getattr(sent, "message_id", None))
+
+
 async def on_end_talk_button(message: Message, app):
     if not authenticated(message.from_user.id):
         return
@@ -331,9 +366,10 @@ async def on_awaited_title(message: Message, app):
         for mid in (get_state(user_id).get("ui_msg_ids") or [])
         if mid not in (state.get("pick_msg_id"), state.get("prompt_msg_id"))
     ]
+    # Stay in search mode until «Закончить поиск».
     set_state(
         user_id,
-        mode=MODE_IDLE,
+        mode=MODE_PICK,
         kind=None,
         pick_msg_id=None,
         prompt_msg_id=None,
@@ -411,14 +447,20 @@ def register_private_menu(router: Router, app):
     router.message.register(
         on_series_pick_button,
         PrivateChat(),
-        PickingKind(),
+        SearchingNow(),
         TranslatedText("private_series"),
     )
     router.message.register(
         on_movie_pick_button,
         PrivateChat(),
-        PickingKind(),
+        SearchingNow(),
         TranslatedText("private_movie"),
+    )
+    router.message.register(
+        on_end_search_button,
+        PrivateChat(),
+        SearchingNow(),
+        TranslatedText("private_end_search"),
     )
     router.message.register(
         on_end_talk_button,

@@ -27,8 +27,8 @@ def _is_private(message: Message) -> bool:
     return getattr(message.chat, "type", None) in (ChatType.PRIVATE, "private")
 
 
-def _with_private_menu(message: Message, kwargs: dict) -> dict:
-    """If private and no markup given, attach Искать/Поговорить reply keyboard.
+def _with_private_menu(message: Message, kwargs: dict, user_id: int | None = None) -> dict:
+    """If private and no markup given, attach the mode-appropriate reply keyboard.
 
     Does not override an explicit InlineKeyboardMarkup (add-flow buttons).
     Callers that send inline in private must re-assert the reply menu afterwards
@@ -38,10 +38,13 @@ def _with_private_menu(message: Message, kwargs: dict) -> dict:
         return kwargs
     if kwargs.get("reply_markup") is not None:
         return kwargs
-    from bot.commands.private_menu import private_main_keyboard
+    from bot.commands.private_menu import private_keyboard_for_user
 
+    uid = user_id
+    if uid is None and message.from_user and not message.from_user.is_bot:
+        uid = message.from_user.id
     kwargs = dict(kwargs)
-    kwargs["reply_markup"] = private_main_keyboard()
+    kwargs["reply_markup"] = private_keyboard_for_user(uid)
     return kwargs
 
 
@@ -79,10 +82,11 @@ async def reply_photo(message: Message, **kwargs):
         )
 
 
-async def send_in_origin_chat(message: Message, text: str, **kwargs):
+async def send_in_origin_chat(
+    message: Message, text: str, user_id: int | None = None, **kwargs
+):
     """Post text in the same chat/topic without quoting (used before deleting a message)."""
-    # Keep the private Искать/Поговорить keyboard after cancel/add replies.
-    kwargs = _with_private_menu(message, kwargs)
+    kwargs = _with_private_menu(message, kwargs, user_id=user_id)
     return await message.bot.send_message(
         chat_id=message.chat.id,
         text=text,
@@ -93,16 +97,13 @@ async def send_in_origin_chat(message: Message, text: str, **kwargs):
 
 async def reply_callback_text(callback: CallbackQuery, text: str, **kwargs):
     """Continue the order/search dialogue in the same chat as the inline message."""
-    sent = await send_in_origin_chat(callback.message, text, **kwargs)
-    # Track cancel/added replies so switching Искать↔Поговорить can wipe them.
-    if (
-        callback.from_user
-        and callback.message
-        and _is_private(callback.message)
-    ):
+    uid = callback.from_user.id if callback.from_user else None
+    sent = await send_in_origin_chat(callback.message, text, user_id=uid, **kwargs)
+    # Track cancel/added replies so mode switches can wipe them.
+    if uid and callback.message and _is_private(callback.message):
         from bot.utils.private_mode import track_msg
 
-        track_msg(callback.from_user.id, getattr(sent, "message_id", None))
+        track_msg(uid, getattr(sent, "message_id", None))
         # Result card itself is also search UI.
-        track_msg(callback.from_user.id, callback.message.message_id)
+        track_msg(uid, callback.message.message_id)
     return sent

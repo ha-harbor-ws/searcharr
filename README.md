@@ -16,10 +16,9 @@ This bot allows users to add movies to Radarr and series to Sonarr via Telegram 
 - Do **not** type passwords in a group.
 
 ### Private-chat keyboard (not in groups)
-After `/pass`, `/start`, or `/help` in DM, a reply keyboard appears: **Искать** / **Поговорить**. These two stay on every private reply-keyboard variant (Telegram cannot combine reply + inline on one message).
-- **Искать** → reply-row **Сериал** / **Фильм** → `Введите название:` → same Sonarr/Radarr add flow as `/series` / `/movie`. After the result card (inline only), the menu is re-asserted.
-- **Поговорить** → `Я готов поговорить` + reply-row **Закончить разговор**. DM text goes to AI without mentioning the bot; each AI reply refreshes the talk keyboard (menu + end).
-- Switching **Искать ↔ Поговорить** clears prior mode UI and always restores the menu.
+After `/pass`, `/start`, or `/help` in DM, idle reply keyboard: **Искать** / **Поговорить**.
+- **Искать** → mode keyboard **Сериал** / **Фильм** + **Закончить поиск** (without Искать/Поговорить) → title → Sonarr/Radarr add flow. Stay in search until **Закончить поиск**, then idle menu returns.
+- **Поговорить** → `Я готов поговорить` + only **Закончить разговор**. DM text goes to AI without mentioning the bot; each AI reply refreshes the talk keyboard.
 - `/movie` and `/series` still work in DM and in groups.
 
 ### Replies stay in the origin chat

@@ -33,6 +33,10 @@ def is_talking(user_id: int) -> bool:
     return get_state(user_id).get("mode") == MODE_TALK
 
 
+def is_searching(user_id: int) -> bool:
+    return get_state(user_id).get("mode") in (MODE_PICK, MODE_AWAIT_TITLE)
+
+
 def awaiting_kind(user_id: int):
     state = get_state(user_id)
     if state.get("mode") == MODE_AWAIT_TITLE:

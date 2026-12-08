@@ -73,6 +73,8 @@ private_movie: Фильм
 private_search_pick: Что ищем?
 private_enter_title: "Введите название:"
 private_talk_ready: Я готов поговорить
+private_end_search: Закончить поиск
+private_search_ended: Поиск закончен. Можно снова нажать «Искать» или «Поговорить».
 private_end_talk: Закончить разговор
 private_talk_ended: Разговор закончен. Можно искать тайтлы или снова нажать «Поговорить».
 ai_route_announce: "Router: {category} → {model}"
