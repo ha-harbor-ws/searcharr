@@ -53,6 +53,14 @@ async def reply_photo(message: Message, **kwargs):
 
 async def send_in_origin_chat(message: Message, text: str, **kwargs):
     """Post text in the same chat/topic without quoting (used before deleting a message)."""
+    # Keep the private Искать/Поговорить keyboard after cancel/add replies.
+    if (
+        kwargs.get("reply_markup") is None
+        and getattr(message.chat, "type", None) == "private"
+    ):
+        from bot.commands.private_menu import private_main_keyboard
+
+        kwargs["reply_markup"] = private_main_keyboard()
     return await message.bot.send_message(
         chat_id=message.chat.id,
         text=text,
@@ -63,4 +71,16 @@ async def send_in_origin_chat(message: Message, text: str, **kwargs):
 
 async def reply_callback_text(callback: CallbackQuery, text: str, **kwargs):
     """Continue the order/search dialogue in the same chat as the inline message."""
-    return await send_in_origin_chat(callback.message, text, **kwargs)
+    sent = await send_in_origin_chat(callback.message, text, **kwargs)
+    # Track cancel/added replies so switching Искать↔Поговорить can wipe them.
+    if (
+        callback.from_user
+        and callback.message
+        and getattr(callback.message.chat, "type", None) == "private"
+    ):
+        from bot.utils.private_mode import track_msg
+
+        track_msg(callback.from_user.id, getattr(sent, "message_id", None))
+        # Result card itself is also search UI.
+        track_msg(callback.from_user.id, callback.message.message_id)
+    return sent

@@ -1,5 +1,5 @@
 """Private-chat reply keyboard: search and AI talk."""
-from aiogram import F, Router
+from aiogram import Router
 from aiogram.enums import ChatType
 from aiogram.filters import Filter
 from aiogram.types import (
@@ -21,6 +21,8 @@ from bot.utils.private_mode import (
     clear_state,
     get_state,
     set_state,
+    take_tracked_msgs,
+    track_msg,
 )
 from bot.utils.text import translate
 from bot.utils.log import set_up_logger
@@ -122,18 +124,13 @@ async def _delete_msg(bot, chat_id: int, msg_id):
     try:
         await bot.delete_message(chat_id, msg_id)
     except Exception as e:
-        logger.debug("Could not delete search UI message %s: %s", msg_id, e)
+        logger.debug("Could not delete UI message %s: %s", msg_id, e)
 
 
-async def _delete_search_ui(bot, chat_id: int, user_id: int):
-    """Remove «Что ищем?», inline buttons and «Введите название:»."""
-    state = get_state(user_id)
-    await _delete_msg(bot, chat_id, state.get("pick_msg_id"))
-    await _delete_msg(bot, chat_id, state.get("prompt_msg_id"))
-
-
-async def _delete_prompt_only(bot, chat_id: int, user_id: int):
-    await _delete_msg(bot, chat_id, get_state(user_id).get("prompt_msg_id"))
+async def clear_private_ui(bot, chat_id: int, user_id: int):
+    """Delete all tracked bot messages for this private-mode session."""
+    for msg_id in take_tracked_msgs(user_id):
+        await _delete_msg(bot, chat_id, msg_id)
 
 
 async def _delete_user_button_message(message: Message):
@@ -147,45 +144,81 @@ async def _delete_user_button_message(message: Message):
 async def on_search_button(message: Message, app):
     if not authenticated(message.from_user.id):
         return
+    user_id = message.from_user.id
     await _delete_user_button_message(message)
-    await _delete_search_ui(message.bot, message.chat.id, message.from_user.id)
-    clear_state(message.from_user.id)
+    # Leaving talk (or restarting search): wipe previous mode output.
+    await clear_private_ui(message.bot, message.chat.id, user_id)
+    clear_state(user_id)
     markup = search_kind_inline()
     if not markup:
-        await send_with_private_keyboard(message, translate("no_features"))
+        sent = await send_with_private_keyboard(message, translate("no_features"))
+        track_msg(user_id, getattr(sent, "message_id", None))
         return
     sent = await message.answer(translate("private_search_pick"), reply_markup=markup)
-    set_state(message.from_user.id, pick_msg_id=sent.message_id, prompt_msg_id=None)
+    set_state(user_id, mode=MODE_IDLE, kind=None)
+    track_msg(user_id, sent.message_id)
+    set_state(user_id, pick_msg_id=sent.message_id, prompt_msg_id=None)
 
 
 async def on_talk_button(message: Message, app):
     if not authenticated(message.from_user.id):
         return
+    user_id = message.from_user.id
     await _delete_user_button_message(message)
+    # Leaving search: wipe «Что ищем?», prompts, results, etc.
+    await clear_private_ui(message.bot, message.chat.id, user_id)
+    clear_state(user_id)
     if not getattr(app, "ai", None) or not app.ai.enabled:
-        await send_with_private_keyboard(message, translate("ai_disabled"))
+        sent = await send_with_private_keyboard(message, translate("ai_disabled"))
+        track_msg(user_id, getattr(sent, "message_id", None))
         return
     from bot.utils.ai_prefs import is_private_enabled
 
     if not is_private_enabled():
-        await send_with_private_keyboard(message, translate("ai_private_disabled"))
+        sent = await send_with_private_keyboard(
+            message, translate("ai_private_disabled")
+        )
+        track_msg(user_id, getattr(sent, "message_id", None))
         return
-    set_state(message.from_user.id, mode=MODE_TALK)
-    app.ai.clear_context(f"user:{message.from_user.id}")
-    await send_with_private_keyboard(message, translate("private_talk_ready"))
+    set_state(user_id, mode=MODE_TALK)
+    app.ai.clear_context(f"user:{user_id}")
+    sent = await send_with_private_keyboard(
+        message, translate("private_talk_ready")
+    )
+    track_msg(user_id, getattr(sent, "message_id", None))
+    set_state(user_id, talk_msg_id=getattr(sent, "message_id", None))
 
 
 async def on_awaited_title(message: Message, app):
     if not authenticated(message.from_user.id):
         return
-    kind = awaiting_kind(message.from_user.id)
+    user_id = message.from_user.id
+    kind = awaiting_kind(user_id)
     if kind not in ("movie", "series"):
-        clear_state(message.from_user.id)
+        clear_state(user_id)
         return
     title = (message.text or "").strip()
-    await _delete_search_ui(message.bot, message.chat.id, message.from_user.id)
-    set_state(message.from_user.id, mode=MODE_IDLE, kind=None, pick_msg_id=None, prompt_msg_id=None)
-    await run_media_search(message, app, kind, title)
+    # Remove «Что ищем?» + «Введите название:», keep room for the result card.
+    state = get_state(user_id)
+    await _delete_msg(message.bot, message.chat.id, state.get("pick_msg_id"))
+    await _delete_msg(message.bot, message.chat.id, state.get("prompt_msg_id"))
+    # Drop those ids from the tracked list but keep other search msgs if any.
+    remaining = [
+        mid
+        for mid in (get_state(user_id).get("ui_msg_ids") or [])
+        if mid not in (state.get("pick_msg_id"), state.get("prompt_msg_id"))
+    ]
+    set_state(
+        user_id,
+        mode=MODE_IDLE,
+        kind=None,
+        pick_msg_id=None,
+        prompt_msg_id=None,
+        ui_msg_ids=remaining,
+    )
+    sent = await run_media_search(message, app, kind, title)
+    if sent is not None:
+        track_msg(user_id, getattr(sent, "message_id", None))
 
 
 async def handle_private_ui_callback(callback: CallbackQuery, app) -> bool:
@@ -208,11 +241,14 @@ async def handle_private_ui_callback(callback: CallbackQuery, app) -> bool:
         if not settings.sonarr_enabled:
             await callback.answer(translate("sonarr_disabled"), show_alert=True)
             return True
-        await _delete_prompt_only(message.bot, message.chat.id, user_id)
+        state = get_state(user_id)
+        await _delete_msg(message.bot, message.chat.id, state.get("prompt_msg_id"))
         prompt = await message.answer(
             translate("private_enter_title"),
             reply_markup=private_main_keyboard(),
         )
+        track_msg(user_id, message.message_id)
+        track_msg(user_id, prompt.message_id)
         set_state(
             user_id,
             mode=MODE_AWAIT_TITLE,
@@ -227,11 +263,14 @@ async def handle_private_ui_callback(callback: CallbackQuery, app) -> bool:
         if not settings.radarr_enabled:
             await callback.answer(translate("radarr_disabled"), show_alert=True)
             return True
-        await _delete_prompt_only(message.bot, message.chat.id, user_id)
+        state = get_state(user_id)
+        await _delete_msg(message.bot, message.chat.id, state.get("prompt_msg_id"))
         prompt = await message.answer(
             translate("private_enter_title"),
             reply_markup=private_main_keyboard(),
         )
+        track_msg(user_id, message.message_id)
+        track_msg(user_id, prompt.message_id)
         set_state(
             user_id,
             mode=MODE_AWAIT_TITLE,
@@ -243,15 +282,17 @@ async def handle_private_ui_callback(callback: CallbackQuery, app) -> bool:
         return True
 
     if data == CB_TALK_END:
+        await clear_private_ui(message.bot, message.chat.id, user_id)
         clear_state(user_id)
         try:
             await message.edit_reply_markup(reply_markup=None)
         except Exception:
             pass
-        await message.answer(
+        sent = await message.answer(
             translate("private_talk_ended"),
             reply_markup=private_main_keyboard(),
         )
+        track_msg(user_id, getattr(sent, "message_id", None))
         await callback.answer()
         return True
 

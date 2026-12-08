@@ -181,17 +181,19 @@ async def _safe_answer(message: Message, text: str, reply_markup=None):
     kwargs = {}
     if reply_markup is not None:
         kwargs["reply_markup"] = reply_markup
+    sent = None
     try:
-        await reply_text(message, body, parse_mode="Markdown", **kwargs)
-        return
+        sent = await reply_text(message, body, parse_mode="Markdown", **kwargs)
+        return sent
     except TelegramBadRequest:
         pass
     except Exception as e:
         logger.error("Failed to send Markdown AI reply: %s", e)
     try:
-        await reply_text(message, body, **kwargs)
+        sent = await reply_text(message, body, **kwargs)
     except Exception as e:
         logger.error("Failed to send plain AI reply: %s", e)
+    return sent
 
 
 async def _reply_ai(
@@ -222,16 +224,14 @@ async def _reply_ai(
         answer, category, model_id = await app.ai.chat_routed(context_key, prompt)
     except AiUserFacingError as e:
         logger.error("AI user-facing error (%s): %s", e.kind, e.detail)
-        await _safe_answer(
+        return await _safe_answer(
             message, _ai_error_message(e.kind), reply_markup=reply_markup
         )
-        return
     except Exception as e:
         logger.exception("AI API error: %s", e)
-        await _safe_answer(
+        return await _safe_answer(
             message, _ai_error_message("generic"), reply_markup=reply_markup
         )
-        return
 
     normalized = (answer or "").strip()
     if allow_skip and normalized.upper() in (
@@ -244,7 +244,7 @@ async def _reply_ai(
         "…",
         "...",
     ):
-        return
+        return None
 
     if getattr(settings, "ai_announce_route", False):
         await _safe_answer(
@@ -256,7 +256,7 @@ async def _reply_ai(
             ),
         )
 
-    await _safe_answer(message, normalized, reply_markup=reply_markup)
+    return await _safe_answer(message, normalized, reply_markup=reply_markup)
 
 
 async def ai_command(message: Message, command: CommandObject, app):
@@ -344,13 +344,17 @@ async def ai_free_text(message: Message, app):
             if not talking and not addressed:
                 return
             markup = end_talk_inline() if talking else None
-            await _reply_ai(
+            sent = await _reply_ai(
                 message,
                 app,
                 context_key_for(message),
                 clean_text,
                 reply_markup=markup,
             )
+            if talking and sent is not None:
+                from bot.utils.private_mode import track_msg
+
+                track_msg(message.from_user.id, getattr(sent, "message_id", None))
             return
 
         # --- Group chat gates ---

@@ -16,41 +16,35 @@ FALLBACK_POSTER = (
 )
 
 
-async def run_media_search(message: Message, app, kind: str, title: str) -> bool:
+async def run_media_search(message: Message, app, kind: str, title: str):
     """Look up a movie/series and show the existing add-flow poster.
 
-    Returns True if a result card was sent.
+    Returns the sent Message, or None if nothing was shown.
     """
     title = (title or "").strip()
     username = message.from_user.username if message.from_user else None
 
     if kind == "movie":
         if not settings.radarr_enabled or not app.radarr:
-            await reply_text(message, translate("radarr_disabled"))
-            return False
+            return await reply_text(message, translate("radarr_disabled"))
         if not title:
-            await reply_text(message, translate("private_enter_title"))
-            return False
+            return await reply_text(message, translate("private_enter_title"))
         results = app.radarr.lookup_movie(title)
         empty_key = "no_matching_movies"
     else:
         if not settings.sonarr_enabled or not app.sonarr:
-            await reply_text(message, translate("sonarr_disabled"))
-            return False
+            return await reply_text(message, translate("sonarr_disabled"))
         if not title:
-            await reply_text(message, translate("private_enter_title"))
-            return False
+            return await reply_text(message, translate("private_enter_title"))
         results = app.sonarr.lookup_series(title)
         empty_key = "no_matching_series"
 
     if not results:
-        await reply_text(message, translate(empty_key))
-        return False
+        return await reply_text(message, translate(empty_key))
 
     cid = generate_cid()
     if not cid:
-        await reply_text(message, translate("unexpected_error"))
-        return False
+        return await reply_text(message, translate("unexpected_error"))
 
     create_conversation(
         id=cid,
@@ -66,7 +60,7 @@ async def run_media_search(message: Message, app, kind: str, title: str) -> bool
     poster = item.get("remotePoster") or FALLBACK_POSTER
 
     try:
-        await reply_photo(
+        return await reply_photo(
             message,
             photo=poster,
             caption=reply_message,
@@ -87,12 +81,10 @@ async def run_media_search(message: Message, app, kind: str, title: str) -> bool
                 poster,
                 e,
             )
-            await reply_photo(
+            return await reply_photo(
                 message,
                 photo=FALLBACK_POSTER,
                 caption=reply_message,
                 reply_markup=reply_markup,
             )
-        else:
-            raise
-    return True
+        raise
