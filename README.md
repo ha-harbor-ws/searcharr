@@ -8,7 +8,7 @@ This bot allows users to add movies to Radarr and series to Sonarr via Telegram 
 
 > **HarborTVbot fork** (`feature/aiogram-rewrite`): Telegram is **[Aiogram 3](https://docs.aiogram.dev/)**. Image: [`harborws/harbortvbot:latest`](https://hub.docker.com/r/harborws/harbortvbot). Sonarr/Radarr clients stay compatible with modern `/api/v3`. Optional Local Bot API: `tg_local_api_url` / `tg_local_mode`. Optional OpenRouter (or other OpenAI-compatible) AI chat.
 
-## HarborTVbot — what changed (Dec 6–7, 2026)
+## HarborTVbot — what changed (Dec 6–8, 2026)
 
 ### Auth
 - Register in a **private chat** with `/start <password>` **or** `/pass <password>` (`searcharr_password`).
@@ -30,8 +30,8 @@ With `sonarr_tag_with_username` / `radarr_tag_with_username` and `sonarr_tag_wit
 - DM: `searcharr-katysoln-4533453`
 - Group (negative id): `searcharr-katysoln--100123…`
 
-### Local Bot API
-Aiogram is pinned to **`<3.34`**. 3.34+ expects Bot API **10.5** (`getMe` / `BotFullInfo`). An older local server (missing those fields) crashes on polling. Upgrade the local Bot API to 10.5 before raising the pin.
+### Local Bot API (Dec 8)
+Requires **Bot API 10.5+** (e.g. `aiogram/telegram-bot-api` 10.5). Dependency pin raised to `aiogram>=3.34,<4.0` (`getMe` → `BotFullInfo`, `active_usernames`). Set `tg_local_api_url` / `tg_local_mode` in `settings.py`.
 
 ### AI (optional)
 Enable with `ai_enabled`, `ai_api_key`, `ai_base_url`. Default pools use `openrouter/free`. `ai_router_enabled = False` skips the extra classifier call. In **groups**, the bot answers when mentioned (`mention_only`) unless an admin (addressing the bot) says «поговори с нами». Other admin phrases: «не влезай в разговор», «хватит общаться лично», «общайся лично».

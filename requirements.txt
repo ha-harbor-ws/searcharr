@@ -1,8 +1,7 @@
 argparse
 requests
-# 3.34+ requires Bot API 10.5 (BotFullInfo). Local Bot API older than that
-# omits getMe fields and crashes polling. Cap until the local server is upgraded.
-aiogram>=3.13,<3.34
+# 3.34+ needs Bot API 10.5 (getMe → BotFullInfo). Local telegram-bot-api is 10.5+.
+aiogram>=3.34,<4.0
 openai>=1.40,<2.0
 pyyaml
 arrow

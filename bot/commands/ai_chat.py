@@ -51,8 +51,18 @@ def _is_private(message: Message) -> bool:
 
 
 async def _bot_identity(message: Message):
-    me = await message.bot.get_me()
-    return me
+    """Return BotFullInfo (aiogram 3.34+ / Bot API 10.5 getMe)."""
+    return await message.bot.get_me()
+
+
+def _bot_usernames(me) -> set[str]:
+    names = set()
+    if getattr(me, "username", None):
+        names.add(me.username.lower())
+    for name in getattr(me, "active_usernames", None) or []:
+        if name:
+            names.add(str(name).lower())
+    return names
 
 
 async def is_addressed_to_bot(message: Message) -> bool:
@@ -65,32 +75,38 @@ async def is_addressed_to_bot(message: Message) -> bool:
 
     text = message.text or message.caption or ""
     entities = message.entities or message.caption_entities or []
-    username = (me.username or "").lower()
+    usernames = _bot_usernames(me)
 
     for ent in entities:
-        if ent.type == "mention" and username:
+        if ent.type == "mention" and usernames:
             mention = text[ent.offset : ent.offset + ent.length].lstrip("@").lower()
-            if mention == username:
+            if mention in usernames:
                 return True
         if ent.type == "text_mention" and ent.user and ent.user.id == me.id:
             return True
 
-    # Fallback: plain @username in text
-    if username and f"@{username}".lower() in text.lower():
-        return True
+    # Fallback: plain @username in text (main + active_usernames)
+    text_l = text.lower()
+    for username in usernames:
+        if f"@{username}" in text_l:
+            return True
 
     return False
 
 
-def strip_bot_mentions(message: Message, bot_username: str, bot_id: int) -> str:
+def strip_bot_mentions(message: Message, bot_usernames, bot_id: int) -> str:
     """Remove @bot mentions from message text for cleaner AI prompts."""
+    if isinstance(bot_usernames, str):
+        names = {bot_usernames.lower()} if bot_usernames else set()
+    else:
+        names = {str(n).lower() for n in (bot_usernames or []) if n}
     text = message.text or ""
     entities = list(message.entities or [])
     for ent in sorted(entities, key=lambda e: e.offset, reverse=True):
         drop = False
-        if ent.type == "mention" and bot_username:
+        if ent.type == "mention" and names:
             mention = text[ent.offset : ent.offset + ent.length].lstrip("@").lower()
-            if mention == bot_username.lower():
+            if mention in names:
                 drop = True
         elif (
             ent.type == "text_mention"
@@ -100,9 +116,14 @@ def strip_bot_mentions(message: Message, bot_username: str, bot_id: int) -> str:
             drop = True
         if drop:
             text = text[: ent.offset] + text[ent.offset + ent.length :]
-    if bot_username:
-        text = text.replace(f"@{bot_username}", "")
-        text = text.replace(f"@{bot_username.lower()}", "")
+    # Case-insensitive wipe of remaining @bot mentions
+    lowered = text.lower()
+    for username in names:
+        token = f"@{username}"
+        while token in lowered:
+            idx = lowered.find(token)
+            text = text[:idx] + text[idx + len(token) :]
+            lowered = text.lower()
     return " ".join(text.split()).strip()
 
 
@@ -307,7 +328,7 @@ async def ai_free_text(message: Message, app):
 
         me = await _bot_identity(message)
         addressed = await is_addressed_to_bot(message)
-        clean_text = strip_bot_mentions(message, me.username or "", me.id)
+        clean_text = strip_bot_mentions(message, _bot_usernames(me), me.id)
         # If strip removed everything but there was a reply-to-bot, keep original
         if not clean_text and addressed:
             clean_text = (message.text or "").strip()
