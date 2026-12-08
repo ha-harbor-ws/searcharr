@@ -2,8 +2,9 @@
 Reply in the same Telegram chat where the user wrote
 (private → private, group → group, including forum topics).
 """
+from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from bot.utils.log import set_up_logger
 
@@ -22,8 +23,31 @@ def _thread_id(message: Message):
     return None
 
 
+def _is_private(message: Message) -> bool:
+    return getattr(message.chat, "type", None) in (ChatType.PRIVATE, "private")
+
+
+def _with_private_menu(message: Message, kwargs: dict) -> dict:
+    """If private and no markup given, attach Искать/Поговорить reply keyboard.
+
+    Does not override an explicit InlineKeyboardMarkup (add-flow buttons).
+    Callers that send inline in private must re-assert the reply menu afterwards
+    (see private_menu.restore_private_menu).
+    """
+    if not _is_private(message):
+        return kwargs
+    if kwargs.get("reply_markup") is not None:
+        return kwargs
+    from bot.commands.private_menu import private_main_keyboard
+
+    kwargs = dict(kwargs)
+    kwargs["reply_markup"] = private_main_keyboard()
+    return kwargs
+
+
 async def reply_text(message: Message, text: str, **kwargs):
     """Send text in the user's chat, quoting their message when possible."""
+    kwargs = _with_private_menu(message, kwargs)
     try:
         return await message.reply(text, **kwargs)
     except TelegramBadRequest as e:
@@ -38,6 +62,10 @@ async def reply_text(message: Message, text: str, **kwargs):
 
 async def reply_photo(message: Message, **kwargs):
     """Send a photo in the user's chat, quoting their message when possible."""
+    # Photos in the add-flow use InlineKeyboardMarkup; do not replace it.
+    # When no markup, keep the private reply menu.
+    if not isinstance(kwargs.get("reply_markup"), InlineKeyboardMarkup):
+        kwargs = _with_private_menu(message, kwargs)
     try:
         return await message.reply_photo(**kwargs)
     except TelegramBadRequest as e:
@@ -54,13 +82,7 @@ async def reply_photo(message: Message, **kwargs):
 async def send_in_origin_chat(message: Message, text: str, **kwargs):
     """Post text in the same chat/topic without quoting (used before deleting a message)."""
     # Keep the private Искать/Поговорить keyboard after cancel/add replies.
-    if (
-        kwargs.get("reply_markup") is None
-        and getattr(message.chat, "type", None) == "private"
-    ):
-        from bot.commands.private_menu import private_main_keyboard
-
-        kwargs["reply_markup"] = private_main_keyboard()
+    kwargs = _with_private_menu(message, kwargs)
     return await message.bot.send_message(
         chat_id=message.chat.id,
         text=text,
@@ -76,7 +98,7 @@ async def reply_callback_text(callback: CallbackQuery, text: str, **kwargs):
     if (
         callback.from_user
         and callback.message
-        and getattr(callback.message.chat, "type", None) == "private"
+        and _is_private(callback.message)
     ):
         from bot.utils.private_mode import track_msg
 

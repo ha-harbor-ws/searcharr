@@ -302,12 +302,16 @@ async def ai_command(message: Message, command: CommandObject, app):
         return
 
     app.ai.clear_context(key)
-    from bot.commands.private_menu import send_with_private_keyboard
-    from bot.utils.private_mode import MODE_TALK, set_state
+    from bot.commands.private_menu import private_talk_keyboard
+    from bot.utils.private_mode import MODE_TALK, set_state, track_msg
 
     if _is_private(message):
         set_state(message.from_user.id, mode=MODE_TALK)
-        await send_with_private_keyboard(message, translate("ai_welcome"))
+        sent = await message.answer(
+            translate("ai_welcome"),
+            reply_markup=private_talk_keyboard(),
+        )
+        track_msg(message.from_user.id, getattr(sent, "message_id", None))
     else:
         await reply_text(message, translate("ai_welcome"))
 
@@ -359,12 +363,13 @@ async def ai_free_text(message: Message, app):
             if not clean_text:
                 return
             from bot.utils.private_mode import is_talking
-            from bot.commands.private_menu import end_talk_inline
+            from bot.commands.private_menu import private_main_keyboard, private_talk_keyboard
 
             talking = is_talking(message.from_user.id)
             if not talking and not addressed:
                 return
-            markup = end_talk_inline() if talking else None
+            # Always re-assert reply menu (talk variant keeps Искать/Поговорить).
+            markup = private_talk_keyboard() if talking else private_main_keyboard()
             sent = await _reply_ai(
                 message,
                 app,

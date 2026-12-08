@@ -1,4 +1,9 @@
-"""Private-chat reply keyboard: search and AI talk."""
+"""Private-chat reply keyboard: search and AI talk.
+
+Telegram allows only one reply_markup per message (reply XOR inline).
+Искать/Поговорить therefore always live on ReplyKeyboardMarkup variants so
+clearing tracked UI messages cannot leave the chat without the menu.
+"""
 from aiogram import Router
 from aiogram.enums import ChatType
 from aiogram.filters import Filter
@@ -16,6 +21,7 @@ from bot.utils.auth import authenticated
 from bot.utils.private_mode import (
     MODE_AWAIT_TITLE,
     MODE_IDLE,
+    MODE_PICK,
     MODE_TALK,
     awaiting_kind,
     clear_state,
@@ -59,13 +65,59 @@ class AwaitingTitle(Filter):
         return awaiting_kind(message.from_user.id) is not None
 
 
+class PickingKind(Filter):
+    async def __call__(self, message: Message) -> bool:
+        if message.chat.type != ChatType.PRIVATE or not message.from_user:
+            return False
+        return get_state(message.from_user.id).get("mode") == MODE_PICK
+
+
+class TalkingNow(Filter):
+    async def __call__(self, message: Message) -> bool:
+        if message.chat.type != ChatType.PRIVATE or not message.from_user:
+            return False
+        return get_state(message.from_user.id).get("mode") == MODE_TALK
+
+
+def _main_row():
+    return [
+        KeyboardButton(text=translate("private_search")),
+        KeyboardButton(text=translate("private_talk")),
+    ]
+
+
 def private_main_keyboard() -> ReplyKeyboardMarkup:
+    """Default private menu: Искать | Поговорить."""
+    return ReplyKeyboardMarkup(
+        keyboard=[_main_row()],
+        resize_keyboard=True,
+        is_persistent=True,
+    )
+
+
+def private_search_pick_keyboard() -> ReplyKeyboardMarkup:
+    """Search pick: keep menu + Сериал/Фильм on the reply keyboard."""
+    kind_row = []
+    if settings.sonarr_enabled:
+        kind_row.append(KeyboardButton(text=translate("private_series")))
+    if settings.radarr_enabled:
+        kind_row.append(KeyboardButton(text=translate("private_movie")))
+    rows = [_main_row()]
+    if kind_row:
+        rows.append(kind_row)
+    return ReplyKeyboardMarkup(
+        keyboard=rows,
+        resize_keyboard=True,
+        is_persistent=True,
+    )
+
+
+def private_talk_keyboard() -> ReplyKeyboardMarkup:
+    """Talk mode: keep menu + Закончить разговор."""
     return ReplyKeyboardMarkup(
         keyboard=[
-            [
-                KeyboardButton(text=translate("private_search")),
-                KeyboardButton(text=translate("private_talk")),
-            ]
+            _main_row(),
+            [KeyboardButton(text=translate("private_end_talk"))],
         ],
         resize_keyboard=True,
         is_persistent=True,
@@ -73,6 +125,7 @@ def private_main_keyboard() -> ReplyKeyboardMarkup:
 
 
 def search_kind_inline() -> InlineKeyboardMarkup | None:
+    """Legacy inline pick (kept for old messages still in chat)."""
     buttons = []
     if settings.sonarr_enabled:
         buttons.append(
@@ -90,11 +143,11 @@ def search_kind_inline() -> InlineKeyboardMarkup | None:
         )
     if not buttons:
         return None
-    # One row: both buttons share the full message width.
     return InlineKeyboardMarkup(inline_keyboard=[buttons])
 
 
 def end_talk_inline() -> InlineKeyboardMarkup:
+    """Legacy end-talk inline (kept for old AI replies still in chat)."""
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -116,6 +169,18 @@ async def send_with_private_keyboard(message: Message, text: str, **kwargs):
     if is_private_message(message):
         kwargs.setdefault("reply_markup", private_main_keyboard())
     return await message.answer(text, **kwargs)
+
+
+async def restore_private_menu(message: Message, text: str | None = None):
+    """Re-assert the main reply keyboard after inline-only messages.
+
+    Prefer passing real visible text. Without text, uses a thin space so
+    Telegram still accepts the message (API requires non-empty text).
+    """
+    if not is_private_message(message):
+        return None
+    body = (text or "").strip() or "\u2009"
+    return await message.answer(body, reply_markup=private_main_keyboard())
 
 
 async def _delete_msg(bot, chat_id: int, msg_id):
@@ -141,23 +206,46 @@ async def _delete_user_button_message(message: Message):
         logger.debug("Could not delete user button message: %s", e)
 
 
+async def _begin_await_title(message: Message, user_id: int, kind: str):
+    """Ask for a title and keep the main reply keyboard visible."""
+    state = get_state(user_id)
+    await _delete_msg(message.bot, message.chat.id, state.get("prompt_msg_id"))
+    prompt = await message.answer(
+        translate("private_enter_title"),
+        reply_markup=private_main_keyboard(),
+    )
+    if state.get("pick_msg_id"):
+        track_msg(user_id, state["pick_msg_id"])
+    track_msg(user_id, prompt.message_id)
+    set_state(
+        user_id,
+        mode=MODE_AWAIT_TITLE,
+        kind=kind,
+        pick_msg_id=state.get("pick_msg_id"),
+        prompt_msg_id=prompt.message_id,
+    )
+
+
 async def on_search_button(message: Message, app):
     if not authenticated(message.from_user.id):
         return
     user_id = message.from_user.id
     await _delete_user_button_message(message)
-    # Leaving talk (or restarting search): wipe previous mode output.
     await clear_private_ui(message.bot, message.chat.id, user_id)
     clear_state(user_id)
-    markup = search_kind_inline()
-    if not markup:
+
+    if not settings.sonarr_enabled and not settings.radarr_enabled:
         sent = await send_with_private_keyboard(message, translate("no_features"))
         track_msg(user_id, getattr(sent, "message_id", None))
         return
-    sent = await message.answer(translate("private_search_pick"), reply_markup=markup)
-    set_state(user_id, mode=MODE_IDLE, kind=None)
+
+    # Reply keyboard carries both menu and Сериал/Фильм — no inline needed.
+    sent = await message.answer(
+        translate("private_search_pick"),
+        reply_markup=private_search_pick_keyboard(),
+    )
+    set_state(user_id, mode=MODE_PICK, kind=None, pick_msg_id=sent.message_id)
     track_msg(user_id, sent.message_id)
-    set_state(user_id, pick_msg_id=sent.message_id, prompt_msg_id=None)
 
 
 async def on_talk_button(message: Message, app):
@@ -165,7 +253,6 @@ async def on_talk_button(message: Message, app):
         return
     user_id = message.from_user.id
     await _delete_user_button_message(message)
-    # Leaving search: wipe «Что ищем?», prompts, results, etc.
     await clear_private_ui(message.bot, message.chat.id, user_id)
     clear_state(user_id)
     if not getattr(app, "ai", None) or not app.ai.enabled:
@@ -182,11 +269,48 @@ async def on_talk_button(message: Message, app):
         return
     set_state(user_id, mode=MODE_TALK)
     app.ai.clear_context(f"user:{user_id}")
-    sent = await send_with_private_keyboard(
-        message, translate("private_talk_ready")
+    sent = await message.answer(
+        translate("private_talk_ready"),
+        reply_markup=private_talk_keyboard(),
     )
     track_msg(user_id, getattr(sent, "message_id", None))
     set_state(user_id, talk_msg_id=getattr(sent, "message_id", None))
+
+
+async def on_series_pick_button(message: Message, app):
+    if not authenticated(message.from_user.id):
+        return
+    if not settings.sonarr_enabled:
+        await send_with_private_keyboard(message, translate("sonarr_disabled"))
+        return
+    user_id = message.from_user.id
+    await _delete_user_button_message(message)
+    await _begin_await_title(message, user_id, "series")
+
+
+async def on_movie_pick_button(message: Message, app):
+    if not authenticated(message.from_user.id):
+        return
+    if not settings.radarr_enabled:
+        await send_with_private_keyboard(message, translate("radarr_disabled"))
+        return
+    user_id = message.from_user.id
+    await _delete_user_button_message(message)
+    await _begin_await_title(message, user_id, "movie")
+
+
+async def on_end_talk_button(message: Message, app):
+    if not authenticated(message.from_user.id):
+        return
+    user_id = message.from_user.id
+    await _delete_user_button_message(message)
+    await clear_private_ui(message.bot, message.chat.id, user_id)
+    clear_state(user_id)
+    sent = await message.answer(
+        translate("private_talk_ended"),
+        reply_markup=private_main_keyboard(),
+    )
+    track_msg(user_id, getattr(sent, "message_id", None))
 
 
 async def on_awaited_title(message: Message, app):
@@ -202,7 +326,6 @@ async def on_awaited_title(message: Message, app):
     state = get_state(user_id)
     await _delete_msg(message.bot, message.chat.id, state.get("pick_msg_id"))
     await _delete_msg(message.bot, message.chat.id, state.get("prompt_msg_id"))
-    # Drop those ids from the tracked list but keep other search msgs if any.
     remaining = [
         mid
         for mid in (get_state(user_id).get("ui_msg_ids") or [])
@@ -222,7 +345,7 @@ async def on_awaited_title(message: Message, app):
 
 
 async def handle_private_ui_callback(callback: CallbackQuery, app) -> bool:
-    """Handle ui:* callbacks. Returns True if consumed."""
+    """Handle legacy ui:* callbacks. Returns True if consumed."""
     data = callback.data or ""
     if not data.startswith("ui:"):
         return False
@@ -241,21 +364,8 @@ async def handle_private_ui_callback(callback: CallbackQuery, app) -> bool:
         if not settings.sonarr_enabled:
             await callback.answer(translate("sonarr_disabled"), show_alert=True)
             return True
-        state = get_state(user_id)
-        await _delete_msg(message.bot, message.chat.id, state.get("prompt_msg_id"))
-        prompt = await message.answer(
-            translate("private_enter_title"),
-            reply_markup=private_main_keyboard(),
-        )
-        track_msg(user_id, message.message_id)
-        track_msg(user_id, prompt.message_id)
-        set_state(
-            user_id,
-            mode=MODE_AWAIT_TITLE,
-            kind="series",
-            pick_msg_id=message.message_id,
-            prompt_msg_id=prompt.message_id,
-        )
+        set_state(user_id, pick_msg_id=message.message_id)
+        await _begin_await_title(message, user_id, "series")
         await callback.answer()
         return True
 
@@ -263,21 +373,8 @@ async def handle_private_ui_callback(callback: CallbackQuery, app) -> bool:
         if not settings.radarr_enabled:
             await callback.answer(translate("radarr_disabled"), show_alert=True)
             return True
-        state = get_state(user_id)
-        await _delete_msg(message.bot, message.chat.id, state.get("prompt_msg_id"))
-        prompt = await message.answer(
-            translate("private_enter_title"),
-            reply_markup=private_main_keyboard(),
-        )
-        track_msg(user_id, message.message_id)
-        track_msg(user_id, prompt.message_id)
-        set_state(
-            user_id,
-            mode=MODE_AWAIT_TITLE,
-            kind="movie",
-            pick_msg_id=message.message_id,
-            prompt_msg_id=prompt.message_id,
-        )
+        set_state(user_id, pick_msg_id=message.message_id)
+        await _begin_await_title(message, user_id, "movie")
         await callback.answer()
         return True
 
@@ -310,6 +407,24 @@ def register_private_menu(router: Router, app):
         on_talk_button,
         PrivateChat(),
         TranslatedText("private_talk"),
+    )
+    router.message.register(
+        on_series_pick_button,
+        PrivateChat(),
+        PickingKind(),
+        TranslatedText("private_series"),
+    )
+    router.message.register(
+        on_movie_pick_button,
+        PrivateChat(),
+        PickingKind(),
+        TranslatedText("private_movie"),
+    )
+    router.message.register(
+        on_end_talk_button,
+        PrivateChat(),
+        TalkingNow(),
+        TranslatedText("private_end_talk"),
     )
     router.message.register(
         on_awaited_title,

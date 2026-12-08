@@ -2,6 +2,7 @@
 from threading import Lock
 
 MODE_IDLE = "idle"
+MODE_PICK = "pick"
 MODE_AWAIT_TITLE = "await_title"
 MODE_TALK = "talk"
 
