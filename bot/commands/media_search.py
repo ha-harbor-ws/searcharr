@@ -2,6 +2,7 @@
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message
+from requests.exceptions import RequestException
 
 from bot.utils.conversation import generate_cid, create_conversation
 from bot.utils.formatting import prepare_response
@@ -24,8 +25,17 @@ async def _restore_menu_after_inline(message: Message):
     from bot.commands.private_menu import restore_private_menu
     from bot.utils.private_mode import track_msg
 
-    menu = await restore_private_menu(message)
-    if message.from_user:
+    try:
+        # Explicit non-empty text — never rely on whitespace-only anchors.
+        menu = await restore_private_menu(
+            message,
+            text=translate("private_search_pick"),
+            user_id=message.from_user.id if message.from_user else None,
+        )
+    except Exception as e:
+        logger.warning("Could not restore private menu after search: %s", e)
+        return None
+    if message.from_user and menu is not None:
         track_msg(message.from_user.id, getattr(menu, "message_id", None))
     return menu
 
@@ -43,14 +53,22 @@ async def run_media_search(message: Message, app, kind: str, title: str):
             return await reply_text(message, translate("radarr_disabled"))
         if not title:
             return await reply_text(message, translate("private_enter_title"))
-        results = app.radarr.lookup_movie(title)
+        try:
+            results = app.radarr.lookup_movie(title)
+        except RequestException as e:
+            logger.error("Radarr lookup failed for %r: %s", title, e)
+            return await reply_text(message, translate("arr_unavailable"))
         empty_key = "no_matching_movies"
     else:
         if not settings.sonarr_enabled or not app.sonarr:
             return await reply_text(message, translate("sonarr_disabled"))
         if not title:
             return await reply_text(message, translate("private_enter_title"))
-        results = app.sonarr.lookup_series(title)
+        try:
+            results = app.sonarr.lookup_series(title)
+        except RequestException as e:
+            logger.error("Sonarr lookup failed for %r: %s", title, e)
+            return await reply_text(message, translate("arr_unavailable"))
         empty_key = "no_matching_series"
 
     if not results:

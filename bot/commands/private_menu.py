@@ -191,6 +191,21 @@ async def send_with_private_keyboard(message: Message, text: str, **kwargs):
     return await message.answer(text, **kwargs)
 
 
+def _restore_menu_text(user_id: int | None, text: str | None = None) -> str:
+    """Telegram/local Bot API reject empty and whitespace-only message text."""
+    body = (text or "").strip()
+    if body:
+        return body
+    if user_id:
+        mode = get_state(user_id).get("mode")
+        if mode in (MODE_PICK, MODE_AWAIT_TITLE):
+            body = (translate("private_search_pick") or "").strip()
+        elif mode == MODE_TALK:
+            body = (translate("private_talk_ready") or "").strip()
+    # ASCII fallback only — thin/zero-width spaces are treated as empty by local API.
+    return body or "."
+
+
 async def restore_private_menu(
     message: Message,
     text: str | None = None,
@@ -200,7 +215,7 @@ async def restore_private_menu(
     if not is_private_message(message):
         return None
     uid = user_id or (message.from_user.id if message.from_user else None)
-    body = (text or "").strip() or "\u2009"
+    body = _restore_menu_text(uid, text)
     return await message.answer(body, reply_markup=private_keyboard_for_user(uid))
 
 

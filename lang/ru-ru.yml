@@ -50,6 +50,7 @@ already_added_button: Уже добавлен!
 cancel_search_button: Отменить поиск
 add_series_anime_button: Добавить сериал как Аниме!
 unexpected_error: Что-то пошло не так!
+arr_unavailable: Sonarr/Radarr сейчас недоступны (ошибка сервера). Попробуйте чуть позже.
 remove_user_button: Удалить
 make_admin_button: Сделать администратором
 remove_admin_button: Удалить права администратора

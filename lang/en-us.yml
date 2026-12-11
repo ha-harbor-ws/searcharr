@@ -50,6 +50,7 @@ already_added_button: Already Added!
 cancel_search_button: Cancel Search
 add_series_anime_button: Add Series as Anime Type!
 unexpected_error: Something went wrong!
+arr_unavailable: Sonarr/Radarr is temporarily unavailable. Please try again shortly.
 remove_user_button: Remove
 make_admin_button: Make Admin
 remove_admin_button: Remove Admin
